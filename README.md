@@ -4,7 +4,7 @@ Small utility to convert Geosoft XYZ files to HDF5
 ## Dependencies
 
 - CMake 3.21 or newer
-- A C++20 compiler
+- A C++23 compiler
 
 HighFive is fetched automatically by CMake at configure time. HDF5 is found from
 the system when available; otherwise CMake fetches and builds HDF5 1.14.6 from
