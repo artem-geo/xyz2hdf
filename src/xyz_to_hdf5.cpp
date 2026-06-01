@@ -1,20 +1,82 @@
 #include "geoxyz_hdf5/geoxyz_hdf5.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <highfive/highfive.hpp>
+#include <map>
+#include <sstream>
 #include <stdexcept>
+#include <vector>
 
-void geoxyz_hdf5::xyz_to_hdf5(const std::string& xyz_path) {
+namespace {
+    struct Line {
+        int nrows;
+        int ncols;
+    };
+    struct Flight {
+        int n_lines;
+        std::map<std::string, Line> lines;
+    };
+    struct Date {
+        int n_flights;
+        std::map<std::string, Flight> flights; 
+    };
+    struct XYZFile {
+        std::vector<std::string> columns;
+    };
+    std::vector<std::string> tokenise(std::string& line, char sep) {
+        line.erase(std::remove(line.begin(), line.end(), '/'), line.end());
+        line.erase(std::remove(line.begin(), line.end(), '\n'), line.end());
+        line.erase(std::remove(line.begin(), line.end(), '\r'), line.end());
+        
+        std::vector<std::string> tokens;
+        std::string token;
+        std::stringstream ss(line);
+        while (std::getline(ss, token, sep)) {
+            if (!token.empty())
+                tokens.push_back(token);
+        }
+        return tokens;
+    }
+    int get_ncols(std::string line, char sep) {
+        std::vector<std::string> columns = tokenise(line, sep);
+        return columns.size();
+    }
+    void get_file_schema(std::ifstream& ifile, char sep) {
+        ifile.clear();
+        ifile.seekg(0, std::ios::beg);
+        std::string line;
+        int ncols;
+        for (int i {0}; std::getline(ifile, line); ++i) {
+            if (i == 0 || i == 1) {
+                continue;
+            } else if (i == 2) {
+                ncols = tokenise(line, sep).size();
+            }
+            // std::vector<std::string> tokens = tokenise(line, ' ');
+        }
+    }
+}
 
+void geoxyz_hdf5::xyz_to_hdf5(const std::string& xyz_spath, char sep) {
     try {
-        std::ifstream ifile(xyz_path);
+        std::filesystem::path ifpath (xyz_spath);
+        std::ifstream ifile(ifpath);
         if (!ifile) {
             throw std::runtime_error(std::format("Can't open file {}", 
-                std::filesystem::path(xyz_path).filename().string()));
+                ifpath.filename().string()));
         }
-
+        std::filesystem::path ofile_path = ifpath.replace_extension("hdf5"); 
+        HighFive::File ofile(ofile_path, HighFive::File::Truncate);
+        get_file_schema(ifile, sep);
         
+
+
+
+
+
     } catch (std::exception& e) {
         throw std::runtime_error(std::format("Problem opening file: {}",
             e.what()));

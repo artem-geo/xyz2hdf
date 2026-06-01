@@ -116,6 +116,7 @@ target_link_libraries(geoxyz_hdf5
         HDF5::HDF5
 )
 
+add_subdirectory(tests)
 # include(CTest)
 
 # if(BUILD_TESTING)
