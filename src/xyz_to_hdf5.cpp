@@ -11,20 +11,9 @@
 #include <vector>
 
 namespace {
-    struct Line {
-        int nrows;
-        int ncols;
-    };
-    struct Flight {
-        int n_lines;
-        std::map<std::string, Line> lines;
-    };
-    struct Date {
-        int n_flights;
-        std::map<std::string, Flight> flights; 
-    };
-    struct XYZFile {
-        std::vector<std::string> columns;
+    struct Error {
+        HighFive::File ofile;
+        std::runtime_error error;
     };
     std::vector<std::string> tokenise(std::string& line, char sep) {
         line.erase(std::remove(line.begin(), line.end(), '/'), line.end());
@@ -44,18 +33,17 @@ namespace {
         std::vector<std::string> columns = tokenise(line, sep);
         return columns.size();
     }
-    void get_file_schema(std::ifstream& ifile, char sep) {
-        ifile.clear();
-        ifile.seekg(0, std::ios::beg);
+    void parse_date(std::ifstream& ifile, const std::string& date, char sep,
+        HighFive::File& ofile) {
+        auto group_date = ofile.createGroup(std::format("/survey/{}", date));
         std::string line;
-        int ncols;
-        for (int i {0}; std::getline(ifile, line); ++i) {
-            if (i == 0 || i == 1) {
-                continue;
-            } else if (i == 2) {
-                ncols = tokenise(line, sep).size();
-            }
-            // std::vector<std::string> tokens = tokenise(line, ' ');
+        std::getline(ifile, line);
+        std::vector<std::string> tokens = tokenise(line, sep);
+        if (tokens[0] == "FLIGHT") {
+            if (tokens.size() != 2)
+                throw 
+        } else {
+            throw std::runtime_error("DATE line should be followed by FLIGHT line");
         }
     }
 }
@@ -70,15 +58,32 @@ void geoxyz_hdf5::xyz_to_hdf5(const std::string& xyz_spath, char sep) {
         }
         std::filesystem::path ofile_path = ifpath.replace_extension("hdf5"); 
         HighFive::File ofile(ofile_path, HighFive::File::Truncate);
-        get_file_schema(ifile, sep);
-        
-
-
-
-
-
+        ofile.createGroup("/survey");
+        std::string line;
+        int ncols;
+        for (int i {0}; std::getline(ifile, line); ++i) {
+            if (i == 0 || i == 1) {
+                continue;
+            } else if (i == 2) {
+                ncols = tokenise(line, sep).size();
+                continue;
+            }
+            auto tokens = tokenise(line, sep);
+            if (tokens[0] == "DATE") {
+                if (tokens.size() == 2) {
+                    parse_date(ifile, tokens[0], sep, ofile);
+                } else {
+                    throw Error(ofile,
+                        std::runtime_error("DATE line should contain two items only"));
+                }
+            }
+        }
     } catch (std::exception& e) {
         throw std::runtime_error(std::format("Problem opening file: {}",
             e.what()));
+    } catch (Error& e) {
+        std::filesystem::remove(e.ofile.getPath());
+        throw std::runtime_error(std::format("Problem opening file: {}",
+            e.error.what()));
     }
 }
