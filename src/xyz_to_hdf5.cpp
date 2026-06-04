@@ -27,33 +27,61 @@ namespace {
             if (!token.empty())
                 tokens.push_back(token);
         }
-        return tokens;
+        return std::move(tokens);
+    }
+    std::vector<std::string> get_tokens(std::ifstream& ifile, char sep) {
+        std::string line;
+        std::getline(ifile, line, sep);
+        return std::move(tokenise(line, sep));
     }
     int get_ncols(std::string line, char sep) {
         std::vector<std::string> columns = tokenise(line, sep);
         return columns.size();
     }
-    void parse_flight(std::ifstream& ifile, const std::string& flight, char sep,
+    void parse_line(std::ifstream& ifile, const std::string& line, char sep, int ncols,
+        std::string& group_str, HighFive::File& ofile) {
+        group_str = std::format("{}/{}", group_str, line);
+        while (true) {
+            auto position = ifile.tellg();
+            auto tokens = get_tokens(ifile, sep);
+            if (tokens[0] == "LINE" || tokens[0] == "TIE" ||
+                tokens[0] == "FLIGHT" || tokens[0] == "DATE") {
+                ifile.seekg(position);
+                return;
+            } else {
+                if (tokens )
+            }
+        }
+
+    }
+    void parse_flight(std::ifstream& ifile, const std::string& flight, char sep, int ncols,
         std::string& group_str, HighFive::File& ofile) {
         group_str = std::format("{}/{}", group_str, flight);
-        auto group_flight = ofile.createGroup(group_str);
+        while (true) {
+            auto position = ifile.tellg();
+            auto tokens = get_tokens(ifile, sep);
+            if (tokens[0] == "LINE" || tokens[0] == "TIE") {
+                parse_line(ifile, tokens[1], sep, ncols, group_str, ofile);
+            } else if (tokens[0] == "FLIGHT" || tokens[0] == "DATE") {
+                // if next FLIGHT or DATE are met get position back and return
+                ifile.seekg(position);
+                return;
+            }
+        }
     }
-    void parse_date(std::ifstream& ifile, const std::string& date, char sep,
+    void parse_date(std::ifstream& ifile, const std::string& date, char sep, int ncols,
         HighFive::File& ofile) {
         std::string group_str = std::format("/survey/{}", date);
+        auto position = ifile.tellg();
         std::string line;
-        std::getline(ifile, line);
-        std::vector<std::string> tokens = tokenise(line, sep);
-        if (tokens[0] == "FLIGHT") {
-            if (tokens.size() == 2) {
-                parse_flight(ifile, tokens[1], sep, group_str, ofile);
-            } else {
-                throw Error(ofile, 
-                    std::runtime_error("FLIGHT line should contain two items only"));
+        for (std::string line; std::getline(ifile, line);) {
+            auto tokens = tokenise(line, sep);
+            if (tokens[0] == "FLIGHT") {
+                if (tokens.size() == 2)
+                    parse_flight(ifile, tokens[1], sep, ncols, group_str, ofile);
+            } else if (tokens[0] == "DATE") {
+                ifile.seekg()
             }
-        } else {
-            throw Error(ofile, 
-                std::runtime_error("DATE line should be followed by FLIGHT line"));
         }
     }
 }
@@ -81,7 +109,7 @@ void geoxyz_hdf5::xyz_to_hdf5(const std::string& xyz_spath, char sep) {
             auto tokens = tokenise(line, sep);
             if (tokens[0] == "DATE") {
                 if (tokens.size() == 2) {
-                    parse_date(ifile, tokens[1], sep, ofile);
+                    parse_date(ifile, tokens[1], sep, ncols, ofile);
                 } else {
                     throw Error(ofile,
                         std::runtime_error("DATE line should contain two items only"));
