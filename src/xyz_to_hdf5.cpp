@@ -6,6 +6,7 @@
 #include <fstream>
 #include <highfive/highfive.hpp>
 #include <map>
+#include <memory>
 #include <sstream>
 #include <stdexcept>
 #include <vector>
@@ -29,27 +30,29 @@ namespace {
         }
         return std::move(tokens);
     }
-    std::vector<std::string> get_tokens(std::ifstream& ifile, char sep) {
-        std::string line;
-        std::getline(ifile, line, sep);
-        return std::move(tokenise(line, sep));
-    }
     int get_ncols(std::string line, char sep) {
         std::vector<std::string> columns = tokenise(line, sep);
         return columns.size();
     }
-    void parse_line(std::ifstream& ifile, const std::string& line, char sep, int ncols,
-        std::string& group_str, HighFive::File& ofile) {
-        group_str = std::format("{}/{}", group_str, line);
-        while (true) {
-            auto position = ifile.tellg();
-            auto tokens = get_tokens(ifile, sep);
-            if (tokens[0] == "LINE" || tokens[0] == "TIE" ||
-                tokens[0] == "FLIGHT" || tokens[0] == "DATE") {
+    void parse_line(std::ifstream& ifile, const std::string& line_name, char sep, int ncols,
+        std::string& group_str, HighFive::File ofile) {
+        group_str = std::format("{}/{}", group_str, line_name);
+        ofile.createGroup(group_str);
+        std::streampos position;
+        std::string line;
+        for (int i {0}; position = ifile.tellg(), std::getline(ifile, line);) {
+            auto tokens = tokenise(line, sep);
+            if (tokens[0] == "LINE" && i == 0) {
+                throw Error{ofile,
+                    std::runtime_error("LINE line can't be followed by another LINE line")};
+            }
+            if ((tokens[0] == "LINE" && i != 0) || tokens[0] == "FLIGHT" ||
+                tokens[0] == "DATE") {
                 ifile.seekg(position);
                 return;
             } else {
-                if (tokens )
+                // TO BE CHANGED
+                continue;
             }
         }
 
@@ -57,30 +60,39 @@ namespace {
     void parse_flight(std::ifstream& ifile, const std::string& flight, char sep, int ncols,
         std::string& group_str, HighFive::File& ofile) {
         group_str = std::format("{}/{}", group_str, flight);
-        while (true) {
-            auto position = ifile.tellg();
-            auto tokens = get_tokens(ifile, sep);
+        std::streampos position;
+        std::string line;
+        for (;position = ifile.tellg(), std::getline(ifile, line); ) {
+            auto tokens = tokenise(line, sep);
             if (tokens[0] == "LINE" || tokens[0] == "TIE") {
-                parse_line(ifile, tokens[1], sep, ncols, group_str, ofile);
-            } else if (tokens[0] == "FLIGHT" || tokens[0] == "DATE") {
-                // if next FLIGHT or DATE are met get position back and return
+                if (tokens.size() == 2) {
+                    parse_line(ifile, tokens[1], sep, ncols, group_str, ofile);
+                }
+            } else if (tokens[0] == "DATE") {
                 ifile.seekg(position);
+                // if next DATE are met get position back and return
                 return;
+            } else if (tokens[0] == "FLIGHT") {
+                throw Error(ofile, 
+                    std::runtime_error("DATE line can't be followed by another DATE line"));
             }
         }
     }
     void parse_date(std::ifstream& ifile, const std::string& date, char sep, int ncols,
         HighFive::File& ofile) {
         std::string group_str = std::format("/survey/{}", date);
-        auto position = ifile.tellg();
+        std::streampos position;
         std::string line;
-        for (std::string line; std::getline(ifile, line);) {
+        for (; position = ifile.tellg(), std::getline(ifile, line);) {
             auto tokens = tokenise(line, sep);
             if (tokens[0] == "FLIGHT") {
                 if (tokens.size() == 2)
                     parse_flight(ifile, tokens[1], sep, ncols, group_str, ofile);
             } else if (tokens[0] == "DATE") {
-                ifile.seekg()
+                throw Error(ofile, 
+                    std::runtime_error("DATE line can't be followed by another DATE line"));
+            } else {
+                continue;
             }
         }
     }
@@ -120,7 +132,9 @@ void geoxyz_hdf5::xyz_to_hdf5(const std::string& xyz_spath, char sep) {
         throw std::runtime_error(std::format("Problem opening file: {}",
             e.what()));
     } catch (Error& e) {
-        std::filesystem::remove(e.ofile.getPath());
+        std::string ofile_path = e.ofile.getPath();
+        e.ofile.flush();
+        std::filesystem::remove(ofile_path);
         throw std::runtime_error(std::format("Problem opening file: {}",
             e.error.what()));
     }
