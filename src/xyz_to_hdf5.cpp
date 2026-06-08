@@ -12,6 +12,11 @@
 #include <vector>
 
 namespace {
+    struct Dataset {
+        HighFive::DataSet dataset;
+        int idx;
+        int size;
+    };
     struct Error {
         HighFive::File ofile;
         std::runtime_error error;
@@ -124,29 +129,42 @@ namespace {
             }
         }
     }
+    void create_columns_meta(std::string& line, char sep,
+        std::map<std::string, Dataset>& columns_meta,
+        HighFive::File& ofile) {
+        auto tokens = tokenise(line, sep);
+        auto group = ofile.createGroup("/survey/data/");
+        HighFive::DataSetCreateProps props;
+        props.add(HighFive::Chunking({10'000}));
+        props.add(HighFive::Deflate(5));
+        HighFive::DataSpace space({0}, {HighFive::DataSpace::UNLIMITED});
+        for (auto& token : tokens) {
+            
+            columns_meta.at(token) = Dataset{HighFive::DataSet()};
+            
+        }
+    }
 }
-void geoxyz_hdf5::xyz_to_hdf5(const std::string& xyz_spath, char sep) {
+void geoxyz_hdf5::xyz_to_hdf5(const std::filesystem::path& xyz_file, char sep) {
     try {
-        std::filesystem::path ifpath (xyz_spath);
-        std::ifstream ifile(ifpath);
+        std::ifstream ifile(xyz_file.string());
         if (!ifile) {
             throw std::runtime_error(std::format("Can't open file {}", 
-                ifpath.filename().string()));
+                xyz_file.string()));
         }
-        std::filesystem::path ofile_path = ifpath.replace_extension("hdf5"); 
-        HighFive::File ofile(ofile_path, HighFive::File::Truncate);
+        std::filesystem::path hdf5_file = xyz_file;
+        hdf5_file.replace_extension("hdf5.tmp");
+        HighFive::File ofile(hdf5_file.string(), HighFive::File::Truncate);
         ofile.createGroup("/survey");
-        std::string line;
+        std::map<std::string, Dataset> columns_meta;
         int ncols;
+        std::string line;
         for (int i {0}; std::getline(ifile, line); ++i) {
             if (i == 0 || i == 1) {
                 continue;
             } else if (i == 2) {
-                auto columns = tokenise(line, sep);
-                ncols = columns.size();
-                auto dataset = ofile.createDataSet<std::string>(
-                    "/survey/columns", HighFive::DataSpace::From(columns));
-                dataset.write(columns);
+                create_columns_meta(line, sep, columns_meta, ofile);
+                ncols = columns_meta.size();
                 continue;
             }
             auto tokens = tokenise(line, sep);
