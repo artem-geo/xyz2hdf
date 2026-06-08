@@ -67,9 +67,14 @@ namespace {
             if ((tokens[0] == "LINE" && i != 0) || tokens[0] == "FLIGHT" ||
                 tokens[0] == "DATE") {
                 ifile.seekg(position);
+                HighFive::DataSetCreateProps props;
+                props.add(HighFive::Chunking({data.size() / 2 + 1, 
+                                              data[0].size() / 2 + 1}));
+                props.add(HighFive::Deflate(5));
                 HighFive::DataSet dataset = group.createDataSet<double>(
-                std::format("{} {}", line_attr[0], line_attr[1]), 
-                HighFive::DataSpace({data.size(), data[0].size()}));
+                    std::format("{} {}", line_attr[0], line_attr[1]), 
+                    HighFive::DataSpace({data.size(), data[0].size()}),
+                    props);
                 dataset.write(data);
                 return;
             } else {
