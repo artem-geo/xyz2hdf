@@ -34,38 +34,61 @@ namespace {
         std::vector<std::string> columns = tokenise(line, sep);
         return columns.size();
     }
+    void fill_data_row(std::vector<std::string>& tokens, int ncols,
+        std::vector<std::vector<double>>& data) {
+        std::vector<double> data_row;
+        if (tokens.size() != ncols) {
+            return;
+        }
+        for (auto& token : tokens) {
+            double entity_dbl;
+            try {
+                entity_dbl = std::stod(token);
+                data_row.push_back(entity_dbl);
+            } catch(std::exception& e) {
+                throw std::runtime_error("Problem convering data entity to double");
+            }
+        }
+        data.push_back(data_row);
+    }
     void parse_line(std::ifstream& ifile, const std::vector<std::string>& line_attr, 
-        char sep, int ncols, std::string group_str, HighFive::File ofile) {
-        group_str = std::format("{}/{} {}", group_str, line_attr[0], line_attr[1]);
-        ofile.createGroup(group_str);
+        char sep, int ncols, HighFive::Group& group) {
+        // group_str = std::format("{}/{} {}", group_str, line_attr[0], line_attr[1]);
+        // ofile.createGroup(group_str);
         std::streampos position;
         std::string line;
+        std::vector<std::vector<double>> data;
         for (int i {0}; position = ifile.tellg(), std::getline(ifile, line); ++i) {
             auto tokens = tokenise(line, sep);
             if (tokens[0] == "LINE" && i == 0) {
-                throw Error{ofile,
+                throw Error{group.getFile(),
                     std::runtime_error("LINE can't be followed by another LINE")};
             }
             if ((tokens[0] == "LINE" && i != 0) || tokens[0] == "FLIGHT" ||
                 tokens[0] == "DATE") {
                 ifile.seekg(position);
+                HighFive::DataSet dataset = group.createDataSet<double>(
+                std::format("{} {}", line_attr[0], line_attr[1]), 
+                HighFive::DataSpace({data.size(), data[0].size()}));
+                dataset.write(data);
                 return;
             } else {
-                // TO BE CHANGED
-                continue;
+                fill_data_row(tokens, ncols, data);
             }
         }
+
     }
     void parse_flight(std::ifstream& ifile, const std::string& flight, char sep, int ncols,
         std::string group_str, HighFive::File& ofile) {
         group_str = std::format("{}/{}", group_str, flight);
+        auto group = ofile.createGroup(group_str);
         std::streampos position;
         std::string line;
         for (int i {0};position = ifile.tellg(), std::getline(ifile, line); ++i) {
             auto tokens = tokenise(line, sep);
             if (tokens[0] == "LINE" || tokens[0] == "TIE") {
                 if (tokens.size() == 2) {
-                    parse_line(ifile, tokens, sep, ncols, group_str, ofile);
+                    parse_line(ifile, tokens, sep, ncols, group);
                 }
             } else if ((tokens[0] == "FLIGHT" && i != 0) || tokens[0] == "DATE") {
                 ifile.seekg(position);
@@ -79,7 +102,7 @@ namespace {
     }
     void parse_date(std::ifstream& ifile, const std::string& date, char sep, int ncols,
         HighFive::File& ofile) {
-        std::string group_str = std::format("/survey/{}", date);
+        std::string group_str = std::format("/survey/data/{}", date);
         std::streampos position;
         std::string line;
         for (int i {0}; position = ifile.tellg(), std::getline(ifile, line); ++i) {
@@ -114,7 +137,11 @@ void geoxyz_hdf5::xyz_to_hdf5(const std::string& xyz_spath, char sep) {
             if (i == 0 || i == 1) {
                 continue;
             } else if (i == 2) {
-                ncols = tokenise(line, sep).size();
+                auto columns = tokenise(line, sep);
+                ncols = columns.size();
+                auto dataset = ofile.createDataSet<std::string>(
+                    "/survey/columns", HighFive::DataSpace::From(columns));
+                dataset.write(columns);
                 continue;
             }
             auto tokens = tokenise(line, sep);
