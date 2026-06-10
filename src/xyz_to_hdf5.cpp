@@ -13,7 +13,7 @@
 
 namespace {
     struct Dataset {
-        HighFive::DataSet dataset;
+        HighFive::DataSet data;
         int idx;
         int size;
     };
@@ -133,15 +133,14 @@ namespace {
         std::map<std::string, Dataset>& columns_meta,
         HighFive::File& ofile) {
         auto tokens = tokenise(line, sep);
-        auto group = ofile.createGroup("/survey/data/");
         HighFive::DataSetCreateProps props;
         props.add(HighFive::Chunking({10'000}));
         props.add(HighFive::Deflate(5));
         HighFive::DataSpace space({0}, {HighFive::DataSpace::UNLIMITED});
         for (auto& token : tokens) {
-            
-            columns_meta.at(token) = Dataset{HighFive::DataSet()};
-            
+            auto ds = ofile.createDataSet<double>(std::format("/survey/data/{}", token), 
+                    space, props);
+            columns_meta[token] = {ds, -1, -1};
         }
     }
 }
@@ -153,9 +152,12 @@ void geoxyz_hdf5::xyz_to_hdf5(const std::filesystem::path& xyz_file, char sep) {
                 xyz_file.string()));
         }
         std::filesystem::path hdf5_file = xyz_file;
-        hdf5_file.replace_extension("hdf5.tmp");
+        hdf5_file.replace_extension("hdf5");
         HighFive::File ofile(hdf5_file.string(), HighFive::File::Truncate);
         ofile.createGroup("/survey");
+        ofile.createGroup("/survey/data");
+        ofile.createGroup("/survey/dates");
+        ofile.createGroup("/survey/flights");
         std::map<std::string, Dataset> columns_meta;
         int ncols;
         std::string line;
@@ -167,15 +169,15 @@ void geoxyz_hdf5::xyz_to_hdf5(const std::filesystem::path& xyz_file, char sep) {
                 ncols = columns_meta.size();
                 continue;
             }
-            auto tokens = tokenise(line, sep);
-            if (tokens[0] == "DATE") {
-                if (tokens.size() == 2) {
-                    parse_date(ifile, tokens[1], sep, ncols, ofile);
-                } else {
-                    throw Error(ofile,
-                        std::runtime_error("DATE line should contain two items only"));
-                }
-            }
+            // auto tokens = tokenise(line, sep);
+            // if (tokens[0] == "DATE") {
+            //     if (tokens.size() == 2) {
+            //         parse_date(ifile, tokens[1], sep, ncols, ofile);
+            //     } else {
+            //         throw Error(ofile,
+            //             std::runtime_error("DATE line should contain two items only"));
+            //     }
+            // }
         }
     } catch (std::exception& e) {
         throw std::runtime_error(std::format("Problem opening file: {}",
