@@ -17,6 +17,11 @@ namespace {
         int idx;
         int size;
     };
+    struct Schema {
+        std::map<std::string, std::vector<std::string>> dates;
+        std::map<std::string, std::vector<std::string>> flights;
+        std::map<std::string, Dataset> columns_meta;
+    };
     struct Error {
         HighFive::File ofile;
         std::runtime_error error;
@@ -110,28 +115,39 @@ namespace {
             }
         }
     }
+    void write_date_flights(const std::string& date,
+        const std::vector<std::string>& date_flights, HighFive::File& ofile) {
+        auto dataset = ofile.createDataSet<std::string>(
+            std::format("/survey/date_flighs/{}", date),
+            HighFive::DataSpace::From(date_flights)
+        );
+        dataset.write(date_flights);
+    }
     void parse_date(std::ifstream& ifile, const std::string& date, char sep, int ncols,
-        HighFive::File& ofile) {
-        std::string group_str = std::format("/survey/data/{}", date);
+        Schema& schema, HighFive::File& ofile) {
+        // std::string group_str = std::format("/survey/data/{}", date);
+        std::vector<std::string> date_flights;
         std::streampos position;
         std::string line;
         for (int i {0}; position = ifile.tellg(), std::getline(ifile, line); ++i) {
             auto tokens = tokenise(line, sep);
             if (tokens[0] == "FLIGHT") {
-                if (tokens.size() == 2)
-                    parse_flight(ifile, tokens[1], sep, ncols, group_str, ofile);
+                if (tokens.size() == 2) {
+                    date_flights.push_back(tokens[1]);
+                    // parse_flight(ifile, tokens[1], sep, ncols, group_str, ofile);
+                }
             } else if ((tokens[0] == "DATE") && i == 0) {
                 throw Error(ofile, 
                     std::runtime_error("DATE line can't be followed by another DATE line"));
             } else if ((tokens[0] == "DATE") && i != 0) {
+                write_date_flights(date, date_flights, ofile);
                 ifile.seekg(position);
                 return;
             }
         }
     }
-    void create_columns_meta(std::string& line, char sep,
-        std::map<std::string, Dataset>& columns_meta,
-        HighFive::File& ofile) {
+    void create_columns_meta(std::string& line, char sep, 
+        Schema& schema, HighFive::File& ofile) {
         auto tokens = tokenise(line, sep);
         HighFive::DataSetCreateProps props;
         props.add(HighFive::Chunking({10'000}));
@@ -140,44 +156,48 @@ namespace {
         for (auto& token : tokens) {
             auto ds = ofile.createDataSet<double>(std::format("/survey/data/{}", token), 
                     space, props);
-            columns_meta[token] = {ds, -1, -1};
+            schema.columns_meta[token] = {ds, -1, -1};
         }
+    }
+    HighFive::File init_hdf5_file(const std::filesystem::path& xyz_file) {
+        std::filesystem::path hdf5_file = xyz_file;
+        hdf5_file.replace_extension("hdf5");
+        HighFive::File ofile(hdf5_file.string(), HighFive::File::Truncate);
+        ofile.createGroup("/survey");
+        ofile.createGroup("/survey/data");
+        ofile.createGroup("/survey/date_flights");
+        ofile.createGroup("/survey/flight_lines");
+        ofile.createGroup("/survey/line_data_schema");
+        return ofile;
     }
 }
 void geoxyz_hdf5::xyz_to_hdf5(const std::filesystem::path& xyz_file, char sep) {
     try {
         std::ifstream ifile(xyz_file.string());
         if (!ifile) {
-            throw std::runtime_error(std::format("Can't open file {}", 
-                xyz_file.string()));
+            throw std::runtime_error(std::format("Can't open file {}", xyz_file.string()));
         }
-        std::filesystem::path hdf5_file = xyz_file;
-        hdf5_file.replace_extension("hdf5");
-        HighFive::File ofile(hdf5_file.string(), HighFive::File::Truncate);
-        ofile.createGroup("/survey");
-        ofile.createGroup("/survey/data");
-        ofile.createGroup("/survey/dates");
-        ofile.createGroup("/survey/flights");
-        std::map<std::string, Dataset> columns_meta;
+        auto ofile = init_hdf5_file(xyz_file);
+        Schema schema;
         int ncols;
         std::string line;
         for (int i {0}; std::getline(ifile, line); ++i) {
             if (i == 0 || i == 1) {
                 continue;
             } else if (i == 2) {
-                create_columns_meta(line, sep, columns_meta, ofile);
-                ncols = columns_meta.size();
+                create_columns_meta(line, sep, schema, ofile);
+                ncols = schema.columns_meta.size();
                 continue;
             }
-            // auto tokens = tokenise(line, sep);
-            // if (tokens[0] == "DATE") {
-            //     if (tokens.size() == 2) {
-            //         parse_date(ifile, tokens[1], sep, ncols, ofile);
-            //     } else {
+            auto tokens = tokenise(line, sep);
+            if (tokens[0] == "DATE") {
+                if (tokens.size() == 2) {
+                    parse_date(ifile, tokens[1], sep, ncols, schema, ofile);
+                } else {
             //         throw Error(ofile,
             //             std::runtime_error("DATE line should contain two items only"));
-            //     }
-            // }
+                }
+            }
         }
     } catch (std::exception& e) {
         throw std::runtime_error(std::format("Problem opening file: {}",
