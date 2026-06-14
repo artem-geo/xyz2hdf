@@ -6,18 +6,29 @@
 #include <fstream>
 #include <highfive/highfive.hpp>
 #include <map>
-#include <memory>
 #include <sstream>
 #include <stdexcept>
+#include <variant>
 #include <vector>
 
 namespace {
-    struct Dataset {
-        HighFive::DataSet data;
+    struct LineMeta {
         int idx;
         int size;
     };
-    std::vector<std::string> tokenise(std::string& line, char sep) {
+
+    struct ChannelData {
+        std::map<std::string, std::vector<double>> ddata;
+        std::map<std::string, std::vector<std::string>> sdata;
+    };
+
+    struct Datasets {
+        bool is_initialised {false};
+        std::map<std::string, HighFive::DataSet> datasets;
+    };
+
+    std::vector<std::string> tokenise(std::string& line, char sep) 
+    {
         line.erase(std::remove(line.begin(), line.end(), '/'), line.end());
         line.erase(std::remove(line.begin(), line.end(), '\n'), line.end());
         line.erase(std::remove(line.begin(), line.end(), '\r'), line.end());
@@ -31,123 +42,182 @@ namespace {
         }
         return std::move(tokens);
     }
-    int get_ncols(std::string line, char sep) {
-        std::vector<std::string> columns = tokenise(line, sep);
-        return columns.size();
-    }
-    void fill_data_row(std::vector<std::string>& tokens, int ncols,
-        std::vector<std::vector<double>>& data) {
-        std::vector<double> data_row;
-        if (tokens.size() != ncols) {
-            return;
+
+    void write_channel_data(const std::vector<std::string>& tokens, const std::map<std::string, HighFive::DataType>& datatypes,
+        ChannelData& channel_data)
+    {
+        int i {0};
+        for (const auto& [channel, datatype] : datatypes) {
+            if (datatype == HighFive::AtomicType<double>() || datatype == HighFive::AtomicType<float>())
+                channel_data.ddata[channel].push_back(std::stod(tokens[i]));
+            else
+                channel_data.sdata[channel].push_back(tokens[i]);
+            ++i;
         }
-        for (auto& token : tokens) {
-            double entity_dbl;
+    }
+
+    std::vector<std::string> get_channel_names(const Datasets& datasets)
+    {
+        std::vector<std::string> channels;
+        for (const auto& [channel_name, ds] : datasets.datasets)
+            channels.push_back(channel_name);
+        return channels;
+    }
+
+    void init_channel_data(const std::map<std::string, HighFive::DataType>& datatypes,
+        ChannelData& channel_data)
+    {
+        for (const auto& [channel, datatype] : datatypes) {
+            if (datatype == HighFive::AtomicType<double>() || datatype == HighFive::AtomicType<float>())
+                channel_data.ddata[channel] = std::vector<double>();
+            else
+                channel_data.sdata[channel] = std::vector<std::string>();
+        }
+    }
+
+    std::map<std::string, HighFive::DataType> get_datatypes(const Datasets& datasets)
+    {
+        std::map<std::string, HighFive::DataType> datatypes;
+        for (const auto& [channel, dataset] : datasets.datasets)
+            datatypes[channel] = dataset.getDataType();
+        return datatypes;
+    }
+
+    void set_dataset_types(const std::vector<std::string>& tokens, Datasets& datasets, 
+        HighFive::File& ofile) 
+    {
+        HighFive::DataSetCreateProps props;
+        props.add(HighFive::Chunking({10'000}));
+        props.add(HighFive::Deflate(5));
+        HighFive::DataSpace space({0}, {HighFive::DataSpace::UNLIMITED});
+        
+        std::vector<std::string> channels = get_channel_names(datasets);
+        std::map<std::string, HighFive::DataType> datatypes;
+
+        for (int i {0}; i < channels.size(); ++i) {
             try {
-                entity_dbl = std::stod(token);
-                data_row.push_back(entity_dbl);
-            } catch(std::exception& e) {
-                throw std::runtime_error("Problem convering data entity to double");
+                double token_d = std::stod(tokens[i]);
+                datasets.datasets[channels[i]] = ofile.createDataSet<double>(
+                    std::format("/survey/data/{}", channels[i]), space, props
+                );
+            } 
+            catch (std::exception& e) {
+                datasets.datasets[channels[i]] = ofile.createDataSet<std::string>(
+                    std::format("/survey/data/{}", channels[i]), space, props
+                );
             }
         }
-        data.push_back(data_row);
+        datasets.is_initialised = true;
     }
-    void parse_line(std::ifstream& ifile, const std::vector<std::string>& line_attr, 
-        char sep, int ncols, HighFive::Group& group) {
-        // group_str = std::format("{}/{} {}", group_str, line_attr[0], line_attr[1]);
-        // ofile.createGroup(group_str);
+
+    void write_data(const std::string& line_id, const ChannelData& channel_data, 
+        Datasets& datasets, std::map<std::string, LineMeta>& line_metas)
+    {
+        
+    }
+
+    void parse_line(std::ifstream& ifile, const std::string& line_id, 
+        char sep, int ncols, HighFive::File& ofile, std::map<std::string, LineMeta>& line_metas,
+        Datasets& datasets) 
+    {
         std::streampos position;
         std::string line;
-        std::vector<std::vector<double>> data;
+        std::map<std::string, HighFive::DataType> datatypes;
+        ChannelData channel_data;
+
         for (int i {0}; position = ifile.tellg(), std::getline(ifile, line); ++i) {
             auto tokens = tokenise(line, sep);
-            if (tokens[0] == "LINE" && i == 0) {
+            if ((tokens[0] == "LINE" || tokens[0] == "TIE") && i == 0)
                 std::runtime_error("LINE can't be followed by another LINE");
-            }
-            if ((tokens[0] == "LINE" && i != 0) || tokens[0] == "FLIGHT" ||
-                tokens[0] == "DATE") {
+            if ((tokens[0] == "LINE" && i != 0) || tokens[0] == "FLIGHT" || tokens[0] == "DATE") {
                 ifile.seekg(position);
-                HighFive::DataSetCreateProps props;
-                props.add(HighFive::Chunking({data.size() / 2 + 1, 
-                                              data[0].size() / 2 + 1}));
-                props.add(HighFive::Deflate(5));
-                HighFive::DataSet dataset = group.createDataSet<double>(
-                    std::format("{} {}", line_attr[0], line_attr[1]), 
-                    HighFive::DataSpace({data.size(), data[0].size()}),
-                    props);
-                dataset.write(data);
+                write_data(line_id, channel_data, datasets, line_metas);
                 return;
             } else {
-                fill_data_row(tokens, ncols, data);
+                if (tokens.size() == ncols) {
+                    if (i == 0) {
+                        if (!datasets.is_initialised)
+                            set_dataset_types(tokens, datasets, ofile);
+                        datatypes = get_datatypes(datasets);
+                        init_channel_data(datatypes, channel_data);
+                    }
+                    write_channel_data(tokens, datatypes, channel_data);
+                }
             }
         }
 
     }
+
     void write_vector(const std::string& dataset_name, const std::string& group_name,
-        const std::vector<std::string>& data_instances, HighFive::File& ofile) {
+        const std::vector<std::string>& data_instances, HighFive::File& ofile) 
+    {
         auto dataset = ofile.createDataSet<std::string>(
             std::format("{}/{}", group_name, dataset_name),
             HighFive::DataSpace::From(data_instances)
         );
         dataset.write(data_instances);
     }
+
     void parse_flight(std::ifstream& ifile, const std::string& flight, char sep, int ncols,
-        std::map<std::string, Dataset>& columns_meta, HighFive::File& ofile) {
+        HighFive::File& ofile, std::map<std::string, LineMeta>& line_metas, Datasets& datasets) 
+    {
         std::vector<std::string> flight_lines;
         std::streampos position;
         std::string line;
         for (int i {0}; position = ifile.tellg(), std::getline(ifile, line); ++i) {
             auto tokens = tokenise(line, sep);
+            if (tokens[0] == "FLIGHT" && i == 0)
+                throw std::runtime_error("FLIGHT line can't be followed by another FLIGHT line");
             if (tokens[0] == "LINE" || tokens[0] == "TIE") {
                 if (tokens.size() == 2) {
                     flight_lines.push_back(line);
-                    // parse_line(ifile, tokens, sep, ncols, group);
-                }
-            } else if ((tokens[0] == "FLIGHT" && i != 0) || tokens[0] == "DATE") {
+                    parse_line(ifile, line, sep, ncols, ofile, line_metas, datasets);
+                } 
+                else
+                    std::runtime_error("LINE/TIE line should contain two items only");
+            } 
+            else if ((tokens[0] == "FLIGHT" && i != 0) || tokens[0] == "DATE") {
                 write_vector(flight, "/survey/flight_lines", flight_lines, ofile);
                 ifile.seekg(position);
                 return;
-            } else if (tokens[0] == "FLIGHT" && i == 0) {
-                throw std::runtime_error("DATE can't be followed by another DATE");
             }
         }
     }
+
     void parse_date(std::ifstream& ifile, const std::string& date, char sep, int ncols,
-        std::map<std::string, Dataset>& columns_meta, HighFive::File& ofile) {
+        HighFive::File& ofile, std::map<std::string, LineMeta>& line_metas, Datasets& datasets) 
+    {
         std::vector<std::string> date_flights;
         std::streampos position;
         std::string line;
         for (int i {0}; position = ifile.tellg(), std::getline(ifile, line); ++i) {
             auto tokens = tokenise(line, sep);
+            if ((tokens[0] == "DATE") && i == 0)
+                std::runtime_error("DATE line can't be followed by another DATE line");
             if (tokens[0] == "FLIGHT") {
                 if (tokens.size() == 2) {
                     date_flights.push_back(tokens[1]);
-                    parse_flight(ifile, tokens[1], sep, ncols, columns_meta, ofile);
-                }
-            } else if ((tokens[0] == "DATE") && i == 0) {
-                std::runtime_error("DATE line can't be followed by another DATE line"); 
-            } else if ((tokens[0] == "DATE") && i != 0) {
+                    parse_flight(ifile, tokens[1], sep, ncols, ofile, line_metas, datasets);
+                } 
+                else
+                    throw std::runtime_error("FLIGHT line should contain two items only");
+            } 
+            else if ((tokens[0] == "DATE") && i != 0) {
                 write_vector(date, "/survey/date_flights", date_flights, ofile);
                 ifile.seekg(position);
                 return;
             }
         }
     }
-    std::map<std::string, Dataset> create_columns_meta(std::string& line, char sep, HighFive::File& ofile) {
-        std::map<std::string, Dataset> columns_meta;
-        auto tokens = tokenise(line, sep);
-        HighFive::DataSetCreateProps props;
-        props.add(HighFive::Chunking({10'000}));
-        props.add(HighFive::Deflate(5));
-        HighFive::DataSpace space({0}, {HighFive::DataSpace::UNLIMITED});
-        for (auto& token : tokens) {
-            auto ds = ofile.createDataSet<double>(std::format("/survey/data/{}", token), 
-                    space, props);
-            columns_meta[token] = {ds, -1, -1};
-        }
-        return std::move(columns_meta);
+
+    void init_datasets(const std::vector<std::string>& tokens, Datasets& datasets) 
+    {
+        for (const auto& token : tokens)
+            datasets.datasets[token] = HighFive::DataSet();
     }
-    HighFive::File init_hdf5_file(const std::filesystem::path& xyz_file) {
+
+    HighFive::File init_hdf5_file(const std::filesystem::path& xyz_file) 
+    {
         std::filesystem::path hdf5_file = xyz_file;
         hdf5_file.replace_extension("hdf5");
         HighFive::File ofile(hdf5_file.string(), HighFive::File::Truncate);
@@ -155,39 +225,41 @@ namespace {
         ofile.createGroup("/survey/data");
         ofile.createGroup("/survey/date_flights");
         ofile.createGroup("/survey/flight_lines");
-        ofile.createGroup("/survey/line_data_schema");
         return ofile;
     }
 }
-void geoxyz_hdf5::xyz_to_hdf5(const std::filesystem::path& xyz_file, char sep) {
+
+void geoxyz_hdf5::xyz_to_hdf5(const std::filesystem::path& xyz_file, char sep) 
+{
     try {
         std::ifstream ifile(xyz_file.string());
-        if (!ifile) {
+        if (!ifile)
             throw std::runtime_error(std::format("Can't open file {}", xyz_file.string()));
-        }
         auto ofile = init_hdf5_file(xyz_file);
-        std::map<std::string, Dataset> columns_meta;
         int ncols;
         std::string line;
+        std::map<std::string, LineMeta> line_metas;
+        Datasets datasets;
         for (int i {0}; std::getline(ifile, line); ++i) {
-            if (i == 0 || i == 1) {
+            if (i == 0 || i == 1)
                 continue;
-            } else if (i == 2) {
-                columns_meta = create_columns_meta(line, sep, ofile);
-                ncols = columns_meta.size();
+            else if (i == 2) { // column headers line
+                auto tokens = tokenise(line, sep);
+                init_datasets(tokens, datasets);
+                ncols = tokens.size();
                 continue;
             }
             auto tokens = tokenise(line, sep);
             if (tokens[0] == "DATE") {
-                if (tokens.size() == 2) {
-                    parse_date(ifile, tokens[1], sep, ncols, columns_meta, ofile);
-                } else {
+                if (tokens.size() == 2)
+                    parse_date(ifile, tokens[1], sep, ncols, ofile, line_metas, datasets);
+                else
                     std::runtime_error("DATE line should contain two items only");
-                }
             }
         }
-    } catch (std::exception& e) {
-        throw std::runtime_error(std::format("Problem opening file: {}",
-            e.what()));
+        // write_line_metas(line_metas, ofile);
+    } 
+    catch (std::exception& e) {
+        throw std::runtime_error(std::format("Problem opening file: {}", e.what()));
     }
 }
