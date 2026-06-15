@@ -113,7 +113,26 @@ namespace {
     void write_data(const std::string& line_id, const ChannelData& channel_data, 
         Datasets& datasets, std::map<std::string, LineMeta>& line_metas)
     {
-        
+        bool first_pass {true};
+        for (const auto& [channel, data] : channel_data.ddata) {
+            auto& ds = datasets.datasets.at(channel);
+            auto old_size = ds.getDimensions()[0];
+            auto new_size = old_size + data.size();
+            ds.resize({new_size});
+            ds.select({old_size}, {data.size()}).write(data);
+            if (first_pass) {
+                line_metas[line_id].idx = old_size - 1;
+                line_metas[line_id].size = data.size();
+                first_pass = false;
+            }
+        }
+        for (const auto& [channel, data] : channel_data.sdata) {
+            auto& ds = datasets.datasets.at(channel);
+            auto old_size = ds.getDimensions()[0];
+            auto new_size = old_size + data.size();
+            ds.resize({new_size});
+            ds.select({old_size}, {data.size()}).write(data);
+        }
     }
 
     void parse_line(std::ifstream& ifile, const std::string& line_id, 
