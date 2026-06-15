@@ -12,9 +12,10 @@
 #include <vector>
 
 namespace {
-    struct LineMeta {
-        int idx;
-        int size;
+    struct LineMetas {
+        std::vector<std::string> ids;
+        std::vector<int> idxs;
+        std::vector<int> sizes;
     };
 
     struct ChannelData {
@@ -111,7 +112,7 @@ namespace {
     }
 
     void write_data(const std::string& line_id, const ChannelData& channel_data, 
-        Datasets& datasets, std::map<std::string, LineMeta>& line_metas)
+        Datasets& datasets, LineMetas& line_metas)
     {
         bool first_pass {true};
         for (const auto& [channel, data] : channel_data.ddata) {
@@ -121,8 +122,9 @@ namespace {
             ds.resize({new_size});
             ds.select({old_size}, {data.size()}).write(data);
             if (first_pass) {
-                line_metas[line_id].idx = old_size - 1;
-                line_metas[line_id].size = data.size();
+                line_metas.ids.push_back(line_id);
+                line_metas.idxs.push_back(old_size-1);
+                line_metas.sizes.push_back(data.size());
                 first_pass = false;
             }
         }
@@ -136,7 +138,7 @@ namespace {
     }
 
     void parse_line(std::ifstream& ifile, const std::string& line_id, 
-        char sep, int ncols, HighFive::File& ofile, std::map<std::string, LineMeta>& line_metas,
+        char sep, int ncols, HighFive::File& ofile, LineMetas& line_metas,
         Datasets& datasets) 
     {
         std::streampos position;
@@ -178,7 +180,7 @@ namespace {
     }
 
     void parse_flight(std::ifstream& ifile, const std::string& flight, char sep, int ncols,
-        HighFive::File& ofile, std::map<std::string, LineMeta>& line_metas, Datasets& datasets) 
+        HighFive::File& ofile, LineMetas& line_metas, Datasets& datasets) 
     {
         std::vector<std::string> flight_lines;
         std::streampos position;
@@ -204,7 +206,7 @@ namespace {
     }
 
     void parse_date(std::ifstream& ifile, const std::string& date, char sep, int ncols,
-        HighFive::File& ofile, std::map<std::string, LineMeta>& line_metas, Datasets& datasets) 
+        HighFive::File& ofile, LineMetas& line_metas, Datasets& datasets) 
     {
         std::vector<std::string> date_flights;
         std::streampos position;
@@ -244,9 +246,25 @@ namespace {
         ofile.createGroup("/survey/data");
         ofile.createGroup("/survey/date_flights");
         ofile.createGroup("/survey/flight_lines");
+        ofile.createGroup("/survey/line_metas");
         return ofile;
     }
+
+    void write_line_metas(const LineMetas& line_metas, HighFive::File& ofile)
+    {
+        HighFive::DataSetCreateProps props;
+        props.add(HighFive::Chunking({10'000}));
+        props.add(HighFive::Deflate(5));
+        
+        auto ids = ofile.createDataSet<std::string>("/survey/line_metas/ids", HighFive::DataSpace::From(line_metas.ids), props);
+        ids.write(line_metas.ids);
+        auto idxs = ofile.createDataSet<int>("/survey/line_metas/idxs", HighFive::DataSpace::From(line_metas.idxs), props);
+        idxs.write(line_metas.idxs);
+        auto sizes = ofile.createDataSet<int>("/survey/line_metas/sizes", HighFive::DataSpace::From(line_metas.sizes), props);
+        sizes.write(line_metas.sizes);
+    }
 }
+
 
 void geoxyz_hdf5::xyz_to_hdf5(const std::filesystem::path& xyz_file, char sep) 
 {
@@ -257,7 +275,7 @@ void geoxyz_hdf5::xyz_to_hdf5(const std::filesystem::path& xyz_file, char sep)
         auto ofile = init_hdf5_file(xyz_file);
         int ncols;
         std::string line;
-        std::map<std::string, LineMeta> line_metas;
+        LineMetas line_metas;
         Datasets datasets;
         for (int i {0}; std::getline(ifile, line); ++i) {
             if (i == 0 || i == 1)
@@ -276,7 +294,7 @@ void geoxyz_hdf5::xyz_to_hdf5(const std::filesystem::path& xyz_file, char sep)
                     std::runtime_error("DATE line should contain two items only");
             }
         }
-        // write_line_metas(line_metas, ofile);
+        write_line_metas(line_metas, ofile);
     } 
     catch (std::exception& e) {
         throw std::runtime_error(std::format("Problem opening file: {}", e.what()));
