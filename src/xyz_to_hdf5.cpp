@@ -123,7 +123,10 @@ namespace {
             ds.select({old_size}, {data.size()}).write(data);
             if (first_pass) {
                 line_metas.ids.push_back(line_id);
-                line_metas.idxs.push_back(old_size-1);
+                if (old_size == 0)
+                    line_metas.idxs.push_back(old_size);
+                else
+                    line_metas.idxs.push_back(old_size-1);
                 line_metas.sizes.push_back(data.size());
                 first_pass = false;
             }
@@ -253,8 +256,6 @@ namespace {
     void write_line_metas(const LineMetas& line_metas, HighFive::File& ofile)
     {
         HighFive::DataSetCreateProps props;
-        props.add(HighFive::Chunking({10'000}));
-        props.add(HighFive::Deflate(5));
         
         auto ids = ofile.createDataSet<std::string>("/survey/line_metas/ids", HighFive::DataSpace::From(line_metas.ids), props);
         ids.write(line_metas.ids);
