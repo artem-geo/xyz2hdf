@@ -126,7 +126,7 @@ namespace {
                 if (old_size == 0)
                     line_metas.idxs.push_back(old_size);
                 else
-                    line_metas.idxs.push_back(old_size-1);
+                    line_metas.idxs.push_back(old_size);
                 line_metas.sizes.push_back(data.size());
                 first_pass = false;
             }
@@ -153,7 +153,7 @@ namespace {
             auto tokens = tokenise(line, sep);
             if ((tokens[0] == "LINE" || tokens[0] == "TIE") && i == 0)
                 std::runtime_error("LINE can't be followed by another LINE");
-            if ((tokens[0] == "LINE" && i != 0) || tokens[0] == "FLIGHT" || tokens[0] == "DATE") {
+            if (((tokens[0] == "LINE" || tokens[0] == "TIE") && i != 0) || tokens[0] == "FLIGHT" || tokens[0] == "DATE") {
                 ifile.seekg(position);
                 write_data(line_id, channel_data, datasets, line_metas);
                 return;
@@ -169,7 +169,7 @@ namespace {
                 }
             }
         }
-
+        write_data(line_id, channel_data, datasets, line_metas);
     }
 
     void write_vector(const std::string& dataset_name, const std::string& group_name,
@@ -206,6 +206,7 @@ namespace {
                 return;
             }
         }
+        write_vector(flight, "/survey/flight_lines", flight_lines, ofile);
     }
 
     void parse_date(std::ifstream& ifile, const std::string& date, char sep, int ncols,
@@ -232,6 +233,7 @@ namespace {
                 return;
             }
         }
+        write_vector(date, "/survey/date_flights", date_flights, ofile);
     }
 
     void init_datasets(const std::vector<std::string>& tokens, Datasets& datasets) 
@@ -266,7 +268,6 @@ namespace {
     }
 }
 
-
 void geoxyz_hdf5::xyz_to_hdf5(const std::filesystem::path& xyz_file, char sep) 
 {
     try {
@@ -298,6 +299,6 @@ void geoxyz_hdf5::xyz_to_hdf5(const std::filesystem::path& xyz_file, char sep)
         write_line_metas(line_metas, ofile);
     } 
     catch (std::exception& e) {
-        throw std::runtime_error(std::format("Problem opening file: {}", e.what()));
+        throw std::runtime_error(std::format("Problem converting xyz file: {}", e.what()));
     }
 }
