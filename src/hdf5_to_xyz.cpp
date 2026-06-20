@@ -103,10 +103,39 @@ namespace {
         std::ofstream ofile(xyz_fpath, std::ios_base::trunc);
         return ofile;
     }
+
+    void write_headers(const std::map<std::string, HighFive::DataSet>& data_map, 
+        std::ofstream& ofile)
+    {
+        ofile << "/";
+        std::for_each(data_map.begin(), data_map.end(), 
+            [&](auto& data_entity) 
+            {
+                ofile << " " << data_entity.first;
+            }
+        );
+        ofile << "\n";
+    }
+
+    void fill_xyz(HighFive::File& ifile, 
+        const std::map<std::string, HighFive::DataSet>& data_map,
+        const std::map<std::string, std::vector<std::string>>& date_flights,
+        const std::map<std::string, std::vector<std::string>>& flight_lines,
+        const std::map<std::string, std::pair<int, int>>& line_metas,
+        std::ofstream& ofile)
+    {
+        try {
+            ofile << "/\n/\n";
+            write_headers(data_map, ofile);
+        }
+        catch(std::exception& e) {
+            throw std::runtime_error(std::format("\nError writing to xyz: {}", e.what()));
+        }
+    }
 }
 
 namespace geoxyz_hdf5 {
-    void hdf5_to_xyz(const std::filesystem::path& hdf5_fpath, char sep)
+    void hdf5_to_xyz(const std::filesystem::path& hdf5_fpath)
     {
         H5Eset_auto(H5E_DEFAULT, nullptr, nullptr);
 
@@ -121,6 +150,7 @@ namespace geoxyz_hdf5 {
             auto flight_lines = get_attr_maps(ifile, "flight_lines");
             auto line_metas = get_line_metas(ifile);
             auto ofile = get_ofile(hdf5_fpath);
+            fill_xyz(ifile, data_map, date_flights, flight_lines, line_metas, ofile);
         }
         catch (std::exception& e) {
             throw std::runtime_error(e.what());

@@ -268,7 +268,7 @@ namespace {
     }
 }
 
-void geoxyz_hdf5::xyz_to_hdf5(const std::filesystem::path& xyz_file, char sep) 
+void geoxyz_hdf5::xyz_to_hdf5(const std::filesystem::path& xyz_file, char sep = ' ') 
 {
     try {
         std::ifstream ifile(xyz_file.string());

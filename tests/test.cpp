@@ -4,5 +4,5 @@
 
 int main() {
     std::string fpath = "/home/artem/Dev/geoxyz-hdf5/tests/test1.hdf5";
-    geoxyz_hdf5::hdf5_to_xyz(fpath, ' ');
+    geoxyz_hdf5::hdf5_to_xyz(fpath);
 }
