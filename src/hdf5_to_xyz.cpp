@@ -41,7 +41,7 @@ namespace {
             auto group = ifile.getGroup("/survey/data/");
             for (const auto& data_name : group.listObjectNames(HighFive::IndexType::NAME))
                 data_map[data_name] = group.getDataSet(data_name);
-            return std::move(data_map);
+            return data_map;
         }
         catch (std::exception& e) {
             throw std::runtime_error(std::format("\nError exctracting data map: {}", e.what()));
@@ -59,11 +59,36 @@ namespace {
                 group.getDataSet(date).read(flights);
                 date_flights[date] = std::move(flights);
             }
-            return std::move(date_flights);
+            return date_flights;
         }
         catch (std::exception& e) {
             throw std::runtime_error(std::format("\nError extracting {} map: {}", 
                 group_name, e.what()));
+        }
+    }
+
+    std::map<std::string, std::pair<int, int>> get_line_metas(HighFive::File& ifile)
+    {
+        try {
+            std::map<std::string, std::pair<int, int>> line_metas;
+            auto group = ifile.getGroup("/survey/line_metas/");
+            std::vector<std::string> ids;
+            std::vector<int> idxs;
+            std::vector<int> sizes;
+
+            group.getDataSet("ids").read(ids);
+            group.getDataSet("idxs").read(idxs);
+            group.getDataSet("sizes").read(sizes);
+
+            if (ids.size() != idxs.size() || idxs.size() != sizes.size())
+                throw std::runtime_error("ids, idxs and sizes datasets should be of equal size");
+            for (int i {0}; i < ids.size(); ++i)
+                line_metas[ids[i]] = {idxs[i], sizes[i]};
+            std::cout << (&line_metas) << std::endl;
+            return line_metas;
+        }
+        catch (std::exception& e) {
+            throw std::runtime_error(std::format("\nError extracting line-metas map: {}", e.what()));
         }
     }
 }
@@ -82,7 +107,7 @@ namespace geoxyz_hdf5 {
             auto data_map = get_data_map(ifile);
             auto date_flights = get_attr_maps(ifile, "date_flights");
             auto flight_lines = get_attr_maps(ifile, "flight_lines");
-            // auto line_metas = get_line_metas(ifile);
+            auto line_metas = get_line_metas(ifile);
         }
         catch (std::exception& e) {
             throw std::runtime_error(e.what());

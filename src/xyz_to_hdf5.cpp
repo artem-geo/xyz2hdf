@@ -41,7 +41,7 @@ namespace {
             if (!token.empty())
                 tokens.push_back(token);
         }
-        return std::move(tokens);
+        return tokens;
     }
 
     void write_channel_data(const std::vector<std::string>& tokens, const std::map<std::string, HighFive::DataType>& datatypes,
