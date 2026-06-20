@@ -39,13 +39,28 @@ namespace {
         try {
             std::map<std::string, HighFive::DataSet> data_map;
             auto group = ifile.getGroup("/survey/data/");
-            auto data_names = group.listObjectNames(HighFive::IndexType::NAME);
-            for (const auto& data_name : data_names)
+            for (const auto& data_name : group.listObjectNames(HighFive::IndexType::NAME))
                 data_map[data_name] = group.getDataSet(data_name);
             return std::move(data_map);
         }
         catch (std::exception& e) {
-            throw std::runtime_error(std::format("Problem putting data map together: {}", e.what()));
+            throw std::runtime_error(std::format("\nError exctracting data map: {}", e.what()));
+        }
+    }
+    std::map<std::string, std::vector<std::string>> get_date_flights(HighFive::File& ifile)
+    {
+        try {
+            std::map<std::string, std::vector<std::string>> date_flights;
+            auto group = ifile.getGroup("/survey/date_flights/");
+            for (const auto& date : group.listObjectNames(HighFive::IndexType::NAME)) {
+                std::vector<std::string> flights;
+                group.getDataSet(date).read(flights);
+                date_flights[date] = std::move(flights);
+            }
+            return std::move(date_flights);
+        }
+        catch (std::exception& e) {
+            throw std::runtime_error(std::format("\nError extracting date-flight map: {}", e.what()));
         }
     }
 }
@@ -57,17 +72,17 @@ namespace geoxyz_hdf5 {
 
         try {
             if (!std::filesystem::exists(hdf5_file))
-                throw std::runtime_error(std::format("File {} does not exist", hdf5_file.filename().c_str()));
+                throw std::runtime_error(std::format("Error: Input file {} does not exist", hdf5_file.filename().c_str()));
             HighFive::File ifile(hdf5_file.string(), HighFive::File::ReadOnly);
             check_groups(ifile);
             check_line_metas(ifile);
             auto data_map = get_data_map(ifile);
-            // auto date_flights = get_date_flights(ifile);
+            auto date_flights = get_date_flights(ifile);
             // auto flight_lines = get_flight_lines(ifile);
             // auto line_metas = get_line_metas(ifile);
         }
         catch (std::exception& e) {
-            throw std::runtime_error(std::format("Problem converting hdf5 file: {}", e.what()));
+            throw std::runtime_error(e.what());
         }
     }
 }
