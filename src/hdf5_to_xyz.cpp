@@ -4,6 +4,8 @@
 #include <format>
 #include <fstream>
 #include <highfive/highfive.hpp>
+#include <map>
+#include <vector>
 
 namespace {
     void check_groups(HighFive::File& ifile)
@@ -16,8 +18,34 @@ namespace {
             ifile.getGroup("/survey/line_metas/");
         }
         catch(HighFive::Exception& e) {
-            std::cout << "HDF5 group problem: ";
-            std::cout << e.what() << std::endl;
+            throw std::runtime_error(std::format("Group content problem: {}", e.what()));
+        }
+    }
+
+    void check_line_metas(HighFive::File& ifile)
+    {
+        try {
+            ifile.getDataSet("/survey/line_metas/ids");
+            ifile.getDataSet("/survey/line_metas/idxs");
+            ifile.getDataSet("/survey/line_metas/sizes");
+        }
+        catch(HighFive::Exception& e) {
+            throw std::runtime_error(std::format("Line metas content problem: {}", e.what()));
+        }
+    }
+
+    std::map<std::string, HighFive::DataSet> get_data_map(HighFive::File& ifile)
+    {
+        try {
+            std::map<std::string, HighFive::DataSet> data_map;
+            auto group = ifile.getGroup("/survey/data/");
+            auto data_names = group.listObjectNames(HighFive::IndexType::NAME);
+            for (const auto& data_name : data_names)
+                data_map[data_name] = group.getDataSet(data_name);
+            return std::move(data_map);
+        }
+        catch (std::exception& e) {
+            throw std::runtime_error(std::format("Problem putting data map together: {}", e.what()));
         }
     }
 }
@@ -32,7 +60,11 @@ namespace geoxyz_hdf5 {
                 throw std::runtime_error(std::format("File {} does not exist", hdf5_file.filename().c_str()));
             HighFive::File ifile(hdf5_file.string(), HighFive::File::ReadOnly);
             check_groups(ifile);
-            
+            check_line_metas(ifile);
+            auto data_map = get_data_map(ifile);
+            // auto date_flights = get_date_flights(ifile);
+            // auto flight_lines = get_flight_lines(ifile);
+            // auto line_metas = get_line_metas(ifile);
         }
         catch (std::exception& e) {
             throw std::runtime_error(std::format("Problem converting hdf5 file: {}", e.what()));
