@@ -84,30 +84,43 @@ namespace {
                 throw std::runtime_error("ids, idxs and sizes datasets should be of equal size");
             for (int i {0}; i < ids.size(); ++i)
                 line_metas[ids[i]] = {idxs[i], sizes[i]};
-            std::cout << (&line_metas) << std::endl;
             return line_metas;
         }
         catch (std::exception& e) {
             throw std::runtime_error(std::format("\nError extracting line-metas map: {}", e.what()));
         }
     }
+
+    std::ofstream get_ofile(const std::filesystem::path& hdf5_fpath)
+    {
+        auto xyz_fpath = hdf5_fpath;
+        xyz_fpath.replace_extension("xyz");
+        if (std::filesystem::exists(xyz_fpath)) {
+            std::string new_filename = xyz_fpath.filename().replace_extension();
+            new_filename += "_new.xyz";
+            xyz_fpath.replace_filename(new_filename);
+        }
+        std::ofstream ofile(xyz_fpath, std::ios_base::trunc);
+        return ofile;
+    }
 }
 
 namespace geoxyz_hdf5 {
-    void hdf5_to_xyz(const std::filesystem::path& hdf5_file, char sep)
+    void hdf5_to_xyz(const std::filesystem::path& hdf5_fpath, char sep)
     {
         H5Eset_auto(H5E_DEFAULT, nullptr, nullptr);
 
         try {
-            if (!std::filesystem::exists(hdf5_file))
-                throw std::runtime_error(std::format("Error: Input file {} does not exist", hdf5_file.filename().c_str()));
-            HighFive::File ifile(hdf5_file.string(), HighFive::File::ReadOnly);
+            if (!std::filesystem::exists(hdf5_fpath))
+                throw std::runtime_error(std::format("Error: Input file {} does not exist", hdf5_fpath.filename().c_str()));
+            HighFive::File ifile(hdf5_fpath.string(), HighFive::File::ReadOnly);
             check_groups(ifile);
             check_line_metas(ifile);
             auto data_map = get_data_map(ifile);
             auto date_flights = get_attr_maps(ifile, "date_flights");
             auto flight_lines = get_attr_maps(ifile, "flight_lines");
             auto line_metas = get_line_metas(ifile);
+            auto ofile = get_ofile(hdf5_fpath);
         }
         catch (std::exception& e) {
             throw std::runtime_error(e.what());
