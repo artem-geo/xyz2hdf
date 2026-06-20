@@ -47,11 +47,13 @@ namespace {
             throw std::runtime_error(std::format("\nError exctracting data map: {}", e.what()));
         }
     }
-    std::map<std::string, std::vector<std::string>> get_date_flights(HighFive::File& ifile)
+
+    std::map<std::string, std::vector<std::string>> get_attr_maps(HighFive::File& ifile,
+        const std::string& group_name)
     {
         try {
             std::map<std::string, std::vector<std::string>> date_flights;
-            auto group = ifile.getGroup("/survey/date_flights/");
+            auto group = ifile.getGroup(std::format("/survey/{}/", group_name));
             for (const auto& date : group.listObjectNames(HighFive::IndexType::NAME)) {
                 std::vector<std::string> flights;
                 group.getDataSet(date).read(flights);
@@ -60,7 +62,8 @@ namespace {
             return std::move(date_flights);
         }
         catch (std::exception& e) {
-            throw std::runtime_error(std::format("\nError extracting date-flight map: {}", e.what()));
+            throw std::runtime_error(std::format("\nError extracting {} map: {}", 
+                group_name, e.what()));
         }
     }
 }
@@ -77,8 +80,8 @@ namespace geoxyz_hdf5 {
             check_groups(ifile);
             check_line_metas(ifile);
             auto data_map = get_data_map(ifile);
-            auto date_flights = get_date_flights(ifile);
-            // auto flight_lines = get_flight_lines(ifile);
+            auto date_flights = get_attr_maps(ifile, "date_flights");
+            auto flight_lines = get_attr_maps(ifile, "flight_lines");
             // auto line_metas = get_line_metas(ifile);
         }
         catch (std::exception& e) {
