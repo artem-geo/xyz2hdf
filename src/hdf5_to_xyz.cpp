@@ -109,16 +109,50 @@ namespace {
     {
         ofile << "/";
         std::for_each(data_map.begin(), data_map.end(), 
-            [&](auto& data_entity) 
-            {
-                ofile << " " << data_entity.first;
-            }
-        );
+            [&](auto& data_entity) {ofile << " " << data_entity.first;});
         ofile << "\n";
     }
 
-    void fill_xyz(HighFive::File& ifile, 
-        const std::map<std::string, HighFive::DataSet>& data_map,
+    std::map<std::string, std::variant<std::vector<double>, std::vector<std::string>>> get_data(
+        const std::map<std::string, HighFive::DataSet>& data_map, int idx, int size)
+    {
+        std::map<std::string, std::variant<std::vector<double>, std::vector<std::string>>> data;
+        for (const auto& [ds_name, ds] : data_map) {
+            auto dtype = ds.getDataType();
+            if (dtype == HighFive::AtomicType<double>() || dtype == HighFive::AtomicType<float>())
+                data[ds_name] = std::vector<double>();
+            else
+                data[ds_name] = std::vector<std::string>();
+
+            ds.select({static_cast<unsigned long>(idx)}, {static_cast<unsigned long>(size)})
+                .read(data[ds_name]);
+        }
+        return data;
+    }
+
+    void write_line_data(const std::map<std::string, HighFive::DataSet>& data_map,
+        const std::string& line, const std::map<std::string, std::pair<int, int>>& line_metas,
+        std::ofstream& ofile)
+    {
+        auto [idx, size] = line_metas.at(line);
+        auto data = get_data(data_map, idx, size);
+
+        for (int i {0}; i < size; ++i) {
+            for (const auto& [ds_name , ds] : data) {
+                auto& v = data.at(ds_name);
+                if (auto* doubles = std::get_if<std::vector<double>>(&v)) {
+                    ofile << " " << doubles->at(i);
+                }
+                else if (auto* strings = std::get_if<std::vector<std::string>>(&v)) {
+                    ofile << " " << strings->at(i);
+                }
+            }
+            ofile << "\n";
+        }
+
+    }
+
+    void fill_xyz(const std::map<std::string, HighFive::DataSet>& data_map,
         const std::map<std::string, std::vector<std::string>>& date_flights,
         const std::map<std::string, std::vector<std::string>>& flight_lines,
         const std::map<std::string, std::pair<int, int>>& line_metas,
@@ -127,6 +161,17 @@ namespace {
         try {
             ofile << "/\n/\n";
             write_headers(data_map, ofile);
+            for (const auto& [date, flights] : date_flights) {
+                ofile << std::format("//DATE {}/{}/{}\n", date.substr(0, 4), date.substr(4, 2),
+                    date.substr(6, 2));
+                for (const auto& flight : flights) {
+                    ofile << std::format("//FLIGHT {}\n", flight);
+                    for (const auto& line : flight_lines.at(flight)) {
+                        ofile << line << "\n";
+                        write_line_data(data_map, line, line_metas, ofile);
+                    }
+                }
+            }
         }
         catch(std::exception& e) {
             throw std::runtime_error(std::format("\nError writing to xyz: {}", e.what()));
@@ -150,7 +195,7 @@ namespace geoxyz_hdf5 {
             auto flight_lines = get_attr_maps(ifile, "flight_lines");
             auto line_metas = get_line_metas(ifile);
             auto ofile = get_ofile(hdf5_fpath);
-            fill_xyz(ifile, data_map, date_flights, flight_lines, line_metas, ofile);
+            fill_xyz(data_map, date_flights, flight_lines, line_metas, ofile);
         }
         catch (std::exception& e) {
             throw std::runtime_error(e.what());
