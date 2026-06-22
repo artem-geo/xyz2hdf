@@ -28,22 +28,6 @@ namespace {
         std::map<std::string, HighFive::DataSet> datasets;
     };
 
-    std::vector<std::string> tokenise(std::string& line, char sep) 
-    {
-        line.erase(std::remove(line.begin(), line.end(), '/'), line.end());
-        line.erase(std::remove(line.begin(), line.end(), '\n'), line.end());
-        line.erase(std::remove(line.begin(), line.end(), '\r'), line.end());
-        
-        std::vector<std::string> tokens;
-        std::string token;
-        std::stringstream ss(line);
-        while (std::getline(ss, token, sep)) {
-            if (!token.empty())
-                tokens.push_back(token);
-        }
-        return tokens;
-    }
-
     void write_channel_data(const std::vector<std::string>& tokens, const std::map<std::string, HighFive::DataType>& datatypes,
         ChannelData& channel_data)
     {
@@ -140,6 +124,51 @@ namespace {
         }
     }
 
+    HighFive::File init_hdf5_file(const std::filesystem::path& xyz_file) 
+    {
+        std::filesystem::path hdf5_file = xyz_file;
+        hdf5_file.replace_extension("hdf5");
+        HighFive::File ofile(hdf5_file.string(), HighFive::File::Truncate);
+        ofile.createGroup("/survey");
+        ofile.createGroup("/survey/data");
+        ofile.createGroup("/survey/date_flights");
+        ofile.createGroup("/survey/flight_lines");
+        ofile.createGroup("/survey/line_metas");
+        return ofile;
+    }
+
+    std::vector<std::string> tokenise(std::string& line, char sep) 
+    {
+        line.erase(std::remove(line.begin(), line.end(), '/'), line.end());
+        line.erase(std::remove(line.begin(), line.end(), '\n'), line.end());
+        line.erase(std::remove(line.begin(), line.end(), '\r'), line.end());
+        
+        std::vector<std::string> tokens;
+        std::string token;
+        std::stringstream ss(line);
+        while (std::getline(ss, token, sep)) {
+            if (!token.empty())
+                tokens.push_back(token);
+        }
+        return tokens;
+    }
+
+    void init_datasets(const std::vector<std::string>& tokens, Datasets& datasets) 
+    {
+        for (const auto& token : tokens)
+            datasets.datasets[token] = HighFive::DataSet();
+    }
+
+    void write_vector(const std::string& dataset_name, const std::string& group_name,
+        const std::vector<std::string>& data_instances, HighFive::File& ofile) 
+    {
+        auto dataset = ofile.createDataSet<std::string>(
+            std::format("{}/{}", group_name, dataset_name),
+            HighFive::DataSpace::From(data_instances)
+        );
+        dataset.write(data_instances);
+    }
+
     void parse_line(std::ifstream& ifile, const std::string& line_id, 
         char sep, int ncols, HighFive::File& ofile, LineMetas& line_metas,
         Datasets& datasets) 
@@ -170,16 +199,6 @@ namespace {
             }
         }
         write_data(line_id, channel_data, datasets, line_metas);
-    }
-
-    void write_vector(const std::string& dataset_name, const std::string& group_name,
-        const std::vector<std::string>& data_instances, HighFive::File& ofile) 
-    {
-        auto dataset = ofile.createDataSet<std::string>(
-            std::format("{}/{}", group_name, dataset_name),
-            HighFive::DataSpace::From(data_instances)
-        );
-        dataset.write(data_instances);
     }
 
     void parse_flight(std::ifstream& ifile, const std::string& flight, char sep, int ncols,
@@ -234,25 +253,6 @@ namespace {
             }
         }
         write_vector(date, "/survey/date_flights", date_flights, ofile);
-    }
-
-    void init_datasets(const std::vector<std::string>& tokens, Datasets& datasets) 
-    {
-        for (const auto& token : tokens)
-            datasets.datasets[token] = HighFive::DataSet();
-    }
-
-    HighFive::File init_hdf5_file(const std::filesystem::path& xyz_file) 
-    {
-        std::filesystem::path hdf5_file = xyz_file;
-        hdf5_file.replace_extension("hdf5");
-        HighFive::File ofile(hdf5_file.string(), HighFive::File::Truncate);
-        ofile.createGroup("/survey");
-        ofile.createGroup("/survey/data");
-        ofile.createGroup("/survey/date_flights");
-        ofile.createGroup("/survey/flight_lines");
-        ofile.createGroup("/survey/line_metas");
-        return ofile;
     }
 
     void write_line_metas(const LineMetas& line_metas, HighFive::File& ofile)

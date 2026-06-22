@@ -119,13 +119,20 @@ namespace {
         std::map<std::string, std::variant<std::vector<double>, std::vector<std::string>>> data;
         for (const auto& [ds_name, ds] : data_map) {
             auto dtype = ds.getDataType();
-            if (dtype == HighFive::AtomicType<double>() || dtype == HighFive::AtomicType<float>())
+            if (dtype == HighFive::AtomicType<double>() || dtype == HighFive::AtomicType<float>()) {
                 data[ds_name] = std::vector<double>();
-            else
+                std::vector<double> temp;
+                ds.select({static_cast<unsigned long>(idx)}, {static_cast<unsigned long>(size)})
+                    .read(temp);
+                data[ds_name] = std::move(temp);
+            }
+            else {
                 data[ds_name] = std::vector<std::string>();
-
-            ds.select({static_cast<unsigned long>(idx)}, {static_cast<unsigned long>(size)})
-                .read(data[ds_name]);
+                std::vector<std::string> temp;
+                ds.select({static_cast<unsigned long>(idx)}, {static_cast<unsigned long>(size)})
+                    .read(temp);  
+                data[ds_name] = std::move(temp);          
+            }
         }
         return data;
     }
