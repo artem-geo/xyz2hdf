@@ -1,5 +1,5 @@
-# xyz2hdf
-Small utility to convert Geosoft XYZ files to HDF5
+# Geosoft XYZ to HDF5
+Very simple small library to convert Geosoft XYZ files to HDF5. Nothing special at all, it was written to investigat HDF5 file format, and in particular HighFive library.
 
 ## Dependencies
 
