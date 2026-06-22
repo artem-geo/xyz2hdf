@@ -170,7 +170,7 @@ namespace {
     }
 
     void parse_line(std::ifstream& ifile, const std::string& line_id, 
-        char sep, int ncols, HighFive::File& ofile, LineMetas& line_metas,
+        int ncols, HighFive::File& ofile, LineMetas& line_metas,
         Datasets& datasets) 
     {
         std::streampos position;
@@ -179,7 +179,7 @@ namespace {
         ChannelData channel_data;
 
         for (int i {0}; position = ifile.tellg(), std::getline(ifile, line); ++i) {
-            auto tokens = tokenise(line, sep);
+            auto tokens = tokenise(line, ' ');
             if ((tokens[0] == "LINE" || tokens[0] == "TIE") && i == 0)
                 std::runtime_error("LINE can't be followed by another LINE");
             if (((tokens[0] == "LINE" || tokens[0] == "TIE") && i != 0) || tokens[0] == "FLIGHT" || tokens[0] == "DATE") {
@@ -201,20 +201,20 @@ namespace {
         write_data(line_id, channel_data, datasets, line_metas);
     }
 
-    void parse_flight(std::ifstream& ifile, const std::string& flight, char sep, int ncols,
+    void parse_flight(std::ifstream& ifile, const std::string& flight, int ncols,
         HighFive::File& ofile, LineMetas& line_metas, Datasets& datasets) 
     {
         std::vector<std::string> flight_lines;
         std::streampos position;
         std::string line;
         for (int i {0}; position = ifile.tellg(), std::getline(ifile, line); ++i) {
-            auto tokens = tokenise(line, sep);
+            auto tokens = tokenise(line, ' ');
             if (tokens[0] == "FLIGHT" && i == 0)
                 throw std::runtime_error("FLIGHT line can't be followed by another FLIGHT line");
             if (tokens[0] == "LINE" || tokens[0] == "TIE") {
                 if (tokens.size() == 2) {
                     flight_lines.push_back(line);
-                    parse_line(ifile, line, sep, ncols, ofile, line_metas, datasets);
+                    parse_line(ifile, line, ncols, ofile, line_metas, datasets);
                 } 
                 else
                     std::runtime_error("LINE/TIE line should contain two items only");
@@ -228,20 +228,20 @@ namespace {
         write_vector(flight, "/survey/flight_lines", flight_lines, ofile);
     }
 
-    void parse_date(std::ifstream& ifile, const std::string& date, char sep, int ncols,
+    void parse_date(std::ifstream& ifile, const std::string& date, int ncols,
         HighFive::File& ofile, LineMetas& line_metas, Datasets& datasets) 
     {
         std::vector<std::string> date_flights;
         std::streampos position;
         std::string line;
         for (int i {0}; position = ifile.tellg(), std::getline(ifile, line); ++i) {
-            auto tokens = tokenise(line, sep);
+            auto tokens = tokenise(line, ' ');
             if ((tokens[0] == "DATE") && i == 0)
                 std::runtime_error("DATE line can't be followed by another DATE line");
             if (tokens[0] == "FLIGHT") {
                 if (tokens.size() == 2) {
                     date_flights.push_back(tokens[1]);
-                    parse_flight(ifile, tokens[1], sep, ncols, ofile, line_metas, datasets);
+                    parse_flight(ifile, tokens[1], ncols, ofile, line_metas, datasets);
                 } 
                 else
                     throw std::runtime_error("FLIGHT line should contain two items only");
@@ -268,7 +268,7 @@ namespace {
     }
 }
 
-void geoxyz_hdf5::xyz_to_hdf5(const std::filesystem::path& xyz_file, char sep = ' ') 
+void geoxyz_hdf5::xyz_to_hdf5(const std::filesystem::path& xyz_file) 
 {
     try {
         std::ifstream ifile(xyz_file.string());
@@ -283,15 +283,15 @@ void geoxyz_hdf5::xyz_to_hdf5(const std::filesystem::path& xyz_file, char sep = 
             if (i == 0 || i == 1)
                 continue;
             else if (i == 2) { // column headers line
-                auto tokens = tokenise(line, sep);
+                auto tokens = tokenise(line, ' ');
                 init_datasets(tokens, datasets);
                 ncols = tokens.size();
                 continue;
             }
-            auto tokens = tokenise(line, sep);
+            auto tokens = tokenise(line, ' ');
             if (tokens[0] == "DATE") {
                 if (tokens.size() == 2)
-                    parse_date(ifile, tokens[1], sep, ncols, ofile, line_metas, datasets);
+                    parse_date(ifile, tokens[1], ncols, ofile, line_metas, datasets);
                 else
                     std::runtime_error("DATE line should contain two items only");
             }
