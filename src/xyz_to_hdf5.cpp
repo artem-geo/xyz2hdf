@@ -85,8 +85,7 @@ namespace {
                 datasets.datasets[channels[i]] = ofile.createDataSet<double>(
                     std::format("/survey/data/{}", channels[i]), space, props
                 );
-            } 
-            catch (std::exception& e) {
+            } catch (std::exception& e) {
                 datasets.datasets[channels[i]] = ofile.createDataSet<std::string>(
                     std::format("/survey/data/{}", channels[i]), space, props
                 );
@@ -215,11 +214,9 @@ namespace {
                 if (tokens.size() == 2) {
                     flight_lines.push_back(line);
                     parse_line(ifile, line, ncols, ofile, line_metas, datasets);
-                } 
-                else
+                } else
                     std::runtime_error("LINE/TIE line should contain two items only");
-            } 
-            else if ((tokens[0] == "FLIGHT" && i != 0) || tokens[0] == "DATE") {
+            } else if ((tokens[0] == "FLIGHT" && i != 0) || tokens[0] == "DATE") {
                 write_vector(flight, "/survey/flight_lines", flight_lines, ofile);
                 ifile.seekg(position);
                 return;
@@ -242,11 +239,9 @@ namespace {
                 if (tokens.size() == 2) {
                     date_flights.push_back(tokens[1]);
                     parse_flight(ifile, tokens[1], ncols, ofile, line_metas, datasets);
-                } 
-                else
+                } else
                     throw std::runtime_error("FLIGHT line should contain two items only");
-            } 
-            else if ((tokens[0] == "DATE") && i != 0) {
+            } else if ((tokens[0] == "DATE") && i != 0) {
                 write_vector(date, "/survey/date_flights", date_flights, ofile);
                 ifile.seekg(position);
                 return;

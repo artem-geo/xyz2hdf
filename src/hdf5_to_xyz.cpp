@@ -16,8 +16,7 @@ namespace {
             ifile.getGroup("/survey/date_flights/");
             ifile.getGroup("/survey/flight_lines/");
             ifile.getGroup("/survey/line_metas/");
-        }
-        catch(HighFive::Exception& e) {
+        } catch(HighFive::Exception& e) {
             throw std::runtime_error(std::format("Group content problem: {}", e.what()));
         }
     }
@@ -28,8 +27,7 @@ namespace {
             ifile.getDataSet("/survey/line_metas/ids");
             ifile.getDataSet("/survey/line_metas/idxs");
             ifile.getDataSet("/survey/line_metas/sizes");
-        }
-        catch(HighFive::Exception& e) {
+        } catch(HighFive::Exception& e) {
             throw std::runtime_error(std::format("Line metas content problem: {}", e.what()));
         }
     }
@@ -42,8 +40,7 @@ namespace {
             for (const auto& data_name : group.listObjectNames(HighFive::IndexType::NAME))
                 data_map[data_name] = group.getDataSet(data_name);
             return data_map;
-        }
-        catch (std::exception& e) {
+        } catch (std::exception& e) {
             throw std::runtime_error(std::format("\nError exctracting data map: {}", e.what()));
         }
     }
@@ -60,8 +57,7 @@ namespace {
                 date_flights[date] = std::move(flights);
             }
             return date_flights;
-        }
-        catch (std::exception& e) {
+        } catch (std::exception& e) {
             throw std::runtime_error(std::format("\nError extracting {} map: {}", 
                 group_name, e.what()));
         }
@@ -85,8 +81,7 @@ namespace {
             for (int i {0}; i < ids.size(); ++i)
                 line_metas[ids[i]] = {idxs[i], sizes[i]};
             return line_metas;
-        }
-        catch (std::exception& e) {
+        } catch (std::exception& e) {
             throw std::runtime_error(std::format("\nError extracting line-metas map: {}", e.what()));
         }
     }
@@ -125,8 +120,7 @@ namespace {
                 ds.select({static_cast<unsigned long>(idx)}, {static_cast<unsigned long>(size)})
                     .read(temp);
                 data[ds_name] = std::move(temp);
-            }
-            else {
+            } else {
                 data[ds_name] = std::vector<std::string>();
                 std::vector<std::string> temp;
                 ds.select({static_cast<unsigned long>(idx)}, {static_cast<unsigned long>(size)})
@@ -149,8 +143,7 @@ namespace {
                 auto& v = data.at(ds_name);
                 if (auto* doubles = std::get_if<std::vector<double>>(&v)) {
                     ofile << " " << doubles->at(i);
-                }
-                else if (auto* strings = std::get_if<std::vector<std::string>>(&v)) {
+                } else if (auto* strings = std::get_if<std::vector<std::string>>(&v)) {
                     ofile << " " << strings->at(i);
                 }
             }
@@ -179,8 +172,7 @@ namespace {
                     }
                 }
             }
-        }
-        catch(std::exception& e) {
+        } catch(std::exception& e) {
             throw std::runtime_error(std::format("\nError writing to xyz: {}", e.what()));
         }
     }
@@ -203,8 +195,7 @@ namespace geoxyz_hdf5 {
             auto line_metas = get_line_metas(ifile);
             auto ofile = get_ofile(hdf5_fpath);
             fill_xyz(data_map, date_flights, flight_lines, line_metas, ofile);
-        }
-        catch (std::exception& e) {
+        } catch (std::exception& e) {
             throw std::runtime_error(e.what());
         }
     }
