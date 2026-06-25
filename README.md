@@ -1,51 +1,88 @@
-# Geosoft XYZ to HDF5
-Very simple, small library to convert Geosoft XYZ files to HDF5. Nothing special at all, it was written to investigate the HDF5 file format, and in particular the HighFive library.
+# geoxyz-hdf5
+
+`geoxyz-hdf5` is a tiny C++ library that converts Geosoft-style XYZ files to HDF5 and back. The project was supposed to be a test of the HDF5 file format and the [HighFive](https://github.com/highfive-devs/highfive) library for manipulating it.
 
 ## Dependencies
 
 - CMake 3.21 or newer
-- A C++23 compiler
+- Ninja, when using the provided presets
+- A C++23-capable compiler
+- HDF5 C library
 
-HighFive is fetched automatically by CMake at configure time. HDF5 is found in the system when available; otherwise, CMake fetches and builds HDF5 1.14.6 from source.
+CMake fetches HighFive automatically. If an HDF5 system installation is found, it is used. Otherwise, CMake can fetch and build HDF5 1.14.6 from source.
 
-On Ubuntu/Debian, installing the system HDF5 is still recommended because it avoids a larger first build:
+On Ubuntu/Debian, installing HDF5 first is recommended because it avoids a much larger first configure/build:
+
 ```sh
 sudo apt install libhdf5-dev
 ```
 
 To require a system HDF5 installation and disable the source fallback:
+
 ```sh
-cmake --preset debug -DXYZ2HDF_FETCH_MISSING_HDF5=OFF
+cmake --preset debug -DGEOXYZ_HDF5_FETCH_MISSING_HDF5=OFF
 ```
 
-Then configure and build:
+## Build
+
+Configure and build a debug build:
+
 ```sh
 cmake --preset debug
 cmake --build --preset debug
 ```
-## Geosoft XYZ file format
 
-To be read, XYZ files should have the following structure:
+Or build a release configuration:
 
-Line 1 = /  
-Line 2 = /  
-Line 3 = / COLUMN1 COLUMN2 ..... etc (column headers separated by spaces)  
-Line 4 = /DATE YYYY/MM/DD (where YYYY = year, MM = month, DD = day)  
-Line 5 = /FLIGHT FFFF (FFFF = integer flight number)  
-Line 6 = /LINE LLLL or /TIE TTTT (LLLL or TTTT = line or tie numbers (floats or integers))  
-Line 7 = VALUE1 VALUE2 ..... (data values, #items = #column headers)  
-Line ... => structure repeats ()  
+```sh
+cmake --preset release
+cmake --build --preset release
+```
 
-A date can contain several FLIGHTS + A flight can contain several LINES.
-All entities should be separated by spaces.
+The main build target is the `geoxyz_hdf5` library. The `tests` directory also builds a small `geoxyz_hdf5_test` executable, currently intended as a manual driver for local experiments with the sample files.
 
-## Resultant HDF5 hierarchy
+## Expected XYZ Format
 
-As a result of the conversion, the HDF5 file will have the following structure:
+The parser expects a whitespace-separated XYZ file with the following structure:
 
-|-/survey  
-|----/data -> holds either float or string datasets where all data for a corresponding column are merged together  
-|----/date_flights -> holds string datasets containing flights from a certain date  
-|----/flight_lines -> holds string datasets containing lines from a certain flight  
-|----/line_metas -> holds line meta-information. Contains three datasets' ids (line ids), idxs (line indexes), and size (line sizes).  
-If a specific data column needs to be accessed, the user should obtain the index and size of the corresponding line, then slice the data from the datasets in /data.  
+```text
+/
+/
+/ COLUMN1 COLUMN2 COLUMN3 ...
+//DATE YYYY/MM/DD
+//FLIGHT FFFF
+LINE LLLL
+ value1 value2 value3 ...
+ value1 value2 value3 ...
+TIE TTTT
+ value1 value2 value3 ...
+```
+
+Notes:
+
+- The first two lines are ignored.
+- The third line defines channel names.
+- Dates are written as `//DATE YYYY/MM/DD`.
+- Flights are written as `//FLIGHT <flight-id>`.
+- Survey groups are written as `LINE <line-id>` or `TIE <tie-id>`.
+- Data rows must contain the same number of values as the header contains channels.
+- A date may contain multiple flights, and a flight may contain multiple lines or ties.
+
+See the sample files in `tests/` for concrete examples.
+
+## HDF5 Layout
+
+Converted files use the following hierarchy:
+
+```text
+/survey
+ /data         Merged channel values for all lines/ties
+ /date_flights                 Flight ids belonging to the date, stored as YYYYMMDD
+ /flight_lines            Line/tie ids belonging to the flight
+ /line_metas
+ ids                   Line/tie ids
+ idxs                  Start index of each line/tie in /survey/data datasets
+ sizes                 Number of rows in each line/tie
+```
+
+All channel values are merged by channel under `/survey/data`. To read one line, find its entry in `/survey/line_metas`, then slice each channel dataset from `idxs[i]` for `sizes[i]` values.
