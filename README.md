@@ -76,13 +76,13 @@ Converted files use the following hierarchy:
 
 ```text
 /survey
- /data         Merged channel values for all lines/ties
- /date_flights                 Flight ids belonging to the date, stored as YYYYMMDD
- /flight_lines            Line/tie ids belonging to the flight
+ /data             Merged channel values for all lines/ties
+ /date_flights     Flight ids belonging to the date, stored as YYYYMMDD
+ /flight_lines     Line/tie ids belonging to the flight
  /line_metas
- ids                   Line/tie ids
- idxs                  Start index of each line/tie in /survey/data datasets
- sizes                 Number of rows in each line/tie
+ ids               Line/tie ids
+ idxs              Start index of each line/tie in /survey/data datasets
+ sizes             Number of rows in each line/tie
 ```
 
 All channel values are merged by channel under `/survey/data`. To read one line, find its entry in `/survey/line_metas`, then slice each channel dataset from `idxs[i]` for `sizes[i]` values.
